@@ -217,8 +217,9 @@ def _auth() -> RemoteAuthProvider | None:
             ).validate_python(issuer)
         ],
         base_url=public_url,
-        # offline_access gets the client a refresh token.
-        scopes_supported=["openid", "offline_access"],
+        # offline_access gets the client a refresh token. openid is left out:
+        # it only adds an ID token, which neither the server nor the API reads.
+        scopes_supported=["offline_access"],
     )
 
 
