@@ -36,6 +36,10 @@ This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`yente-mcp` no longer advertises the `openid` scope.** With OAuth2 set
+  up, the protected resource metadata lists only `offline_access`. MCP
+  clients then request no ID token, which the server never reads.
+
 - **MCP server output redesigned for screening and research.** Response
   shapes change throughout:
   - `fetch_entity_by_id` returns a profile: the record plus previews of its
