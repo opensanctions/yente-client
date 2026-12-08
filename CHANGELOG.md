@@ -31,6 +31,10 @@ This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`yente-mcp` advertises a title and description** ("Yente" and a one-line
   summary) for MCP clients to display. Override them with `YENTE_MCP_TITLE`
   and `YENTE_MCP_DESCRIPTION`.
+- **`yente-mcp` match and search results carry a `url`**: the entity's page
+  on the OpenSanctions website. Clients that cite only records with their own
+  link, such as Harvey, can now cite each result. The field only appears when
+  the server runs against the hosted OpenSanctions API.
 - `py.typed` marker, which the `Typing :: Typed` classifier promises. Without
   it, mypy in downstream projects skips `yente_client`.
 

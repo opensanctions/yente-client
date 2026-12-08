@@ -147,8 +147,9 @@ contains, with the same sections in every tool:
 - `features`: what each scoring feature in a match explanation compares.
 
 The legend also carries `links`, templates for citing an entity, dataset or
-program on the OpenSanctions website. Links only appear when the server runs
-against the hosted OpenSanctions API.
+program on the OpenSanctions website. Each match candidate, near miss and
+search result also carries its own `url`, so clients can cite each record.
+Links only appear when the server runs against the hosted OpenSanctions API.
 
 Every response follows the same shape:
 
