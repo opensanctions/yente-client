@@ -282,6 +282,39 @@ async def test_search_results_are_abridged(
     assert "properties" not in first
 
 
+async def test_match_and_search_results_link_to_the_website(
+    monkeypatch: pytest.MonkeyPatch,
+    make_async_client: Callable[..., AsyncClient],
+    load_fixture: Callable[[str], dict[str, Any]],
+) -> None:
+    body = _scored_body(load_fixture, [0.9, 0.6], total=2)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/match/"):
+            return httpx.Response(200, json=body)
+        if request.url.path.startswith("/search/"):
+            return httpx.Response(200, json=load_fixture("search_basic"))
+        return httpx.Response(404, json={"detail": "not mocked"})
+
+    client = make_async_client(handler=handler)
+    monkeypatch.setattr(server, "_resolve_client", lambda: client)
+    monkeypatch.setattr(server, "HOSTED", True)
+
+    matched = await _call(
+        "match_entity",
+        {"schema": "Person", "properties": {"name": ["Zakharov"]}, "cutoff": 0.5},
+    )
+    searched = await _call("search_entities", {"q": "Zacharov"})
+    entities = [*matched["results"], *searched["results"]]
+    assert entities
+    for entity in entities:
+        assert entity["url"] == f"https://www.opensanctions.org/entities/{entity['id']}/"
+
+    monkeypatch.setattr(server, "HOSTED", False)
+    searched = await _call("search_entities", {"q": "Zacharov"})
+    assert all("url" not in entity for entity in searched["results"])
+
+
 async def test_search_and_relation_pages_default_to_ten(
     monkeypatch: pytest.MonkeyPatch,
     make_async_client: Callable[..., AsyncClient],

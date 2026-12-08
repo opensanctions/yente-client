@@ -357,6 +357,17 @@ async def _with_legend(
     return out
 
 
+def _with_url(shaped: dict[str, Any]) -> dict[str, Any]:
+    """Add the entity's website page as ``url``.
+
+    Clients such as Harvey cite a tool result only when each record carries
+    its own link, so the legend's link template alone does not serve them.
+    """
+    if not HOSTED:
+        return shaped
+    return {**shaped, "url": env.ENTITY_URL_TEMPLATE.format(id=shaped["id"])}
+
+
 def _cap(limit: int) -> int:
     """Clamp a caller's page size to between 1 and :data:`_MAX_PAGE_SIZE`."""
     return max(1, min(limit, _MAX_PAGE_SIZE))
@@ -450,7 +461,7 @@ async def match_entity(
     }
     algorithms = await _soft(_algorithms, client.algorithms)
     coefficients = legend.feature_coefficients(algorithms) if algorithms else {}
-    results = [shaping.shape_scored(r, coefficients) for r in scored]
+    results = [_with_url(shaping.shape_scored(r, coefficients)) for r in scored]
     query_properties = sorted(name for name, values in properties.items() if values)
     suggested = [p for p in shaping.featured_names(schema) if p not in query_properties]
     match_topics: dict[str, str] = {}
@@ -471,7 +482,7 @@ async def match_entity(
         if not out[key]:
             del out[key]
     if near_misses:
-        out["near_misses"] = [shaping.shape_scored(r, coefficients) for r in near_misses]
+        out["near_misses"] = [_with_url(shaping.shape_scored(r, coefficients)) for r in near_misses]
     # `checked` echoes the caller's own scope, which needs no glossing.
     codes = legend.collect_codes({k: v for k, v in out.items() if k != "checked"})
     codes.add_properties(schema, [*query_properties, *suggested])
@@ -520,7 +531,7 @@ async def search_entities(
             topics=topics,
         )
     out = shaping.page(
-        [shaping.shape(r, "ref") for r in resp.results],
+        [_with_url(shaping.shape(r, "ref")) for r in resp.results],
         resp.total,
         offset,
         "search_entities",
