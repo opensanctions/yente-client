@@ -315,6 +315,79 @@ async def test_match_and_search_results_link_to_the_website(
     assert all("url" not in entity for entity in searched["results"])
 
 
+@pytest.fixture
+def use_entity_api(
+    monkeypatch: pytest.MonkeyPatch,
+    make_async_client: Callable[..., AsyncClient],
+    load_fixture: Callable[[str], dict[str, Any]],
+) -> str:
+    """Serve one sanctioned entity, its edges and statements; return its ID."""
+    entity = load_fixture("entity_with_sanctions")
+    entity_id = entity["id"]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == f"/entities/{entity_id}":
+            return httpx.Response(200, json=entity)
+        if path == f"/entities/{entity_id}/adjacent":
+            return httpx.Response(200, json=load_fixture("adjacent_full"))
+        if path.startswith(f"/entities/{entity_id}/adjacent/"):
+            return httpx.Response(200, json=load_fixture("adjacent_property"))
+        if path == "/statements":
+            return httpx.Response(200, json=load_fixture("statements"))
+        return httpx.Response(404, json={"detail": "not mocked"})
+
+    client = make_async_client(handler=handler)
+    monkeypatch.setattr(server, "_resolve_client", lambda: client)
+    monkeypatch.setattr(server, "HOSTED", True)
+    return entity_id
+
+
+def _entity_url(entity_id: str) -> str:
+    return f"https://www.opensanctions.org/entities/{entity_id}/"
+
+
+async def test_profile_and_its_edges_link_to_the_website(use_entity_api: str) -> None:
+    profile = await _call("fetch_entity_by_id", {"entity_id": use_entity_api})
+    assert profile["url"] == _entity_url(use_entity_api)
+    assert profile["sanctions"]["results"]
+    for edge in profile["sanctions"]["results"]:
+        assert edge["url"] == _entity_url(edge["id"])
+
+    raw = await _call("fetch_entity_by_id", {"entity_id": use_entity_api, "full": True})
+    assert raw["url"] == _entity_url(use_entity_api)
+
+
+async def test_relation_edges_link_to_the_website(use_entity_api: str) -> None:
+    page = await _call("fetch_entity_relations", {"entity_id": use_entity_api, "prop": "sanctions"})
+    overview = await _call("fetch_entity_relations", {"entity_id": use_entity_api})
+    edges = [*page["results"], *overview["sanctions"]["results"]]
+    assert edges
+    for edge in edges:
+        assert edge["url"] == _entity_url(edge["id"])
+
+
+async def test_descriptions_and_statements_link_to_the_entity(use_entity_api: str) -> None:
+    described = await _call("fetch_entity_descriptions", {"entity_id": use_entity_api})
+    statements = await _call("fetch_entity_statements", {"entity_id": use_entity_api})
+    assert described["url"] == _entity_url(use_entity_api)
+    records = [*described["results"], *statements["results"]]
+    assert described["results"]
+    assert statements["results"]
+    assert all(r["url"] == _entity_url(use_entity_api) for r in records)
+
+
+async def test_fetch_results_carry_no_url_off_the_hosted_api(
+    use_entity_api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server, "HOSTED", False)
+    profile = await _call("fetch_entity_by_id", {"entity_id": use_entity_api})
+    statements = await _call("fetch_entity_statements", {"entity_id": use_entity_api})
+    assert "url" not in profile
+    assert all("url" not in edge for edge in profile["sanctions"]["results"])
+    assert all("url" not in row for row in statements["results"])
+
+
 async def test_search_and_relation_pages_default_to_ten(
     monkeypatch: pytest.MonkeyPatch,
     make_async_client: Callable[..., AsyncClient],
