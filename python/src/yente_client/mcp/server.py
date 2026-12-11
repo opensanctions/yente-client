@@ -357,15 +357,32 @@ async def _with_legend(
     return out
 
 
-def _with_url(shaped: dict[str, Any]) -> dict[str, Any]:
-    """Add the entity's website page as ``url``.
+def _with_url(shaped: dict[str, Any], entity_id: str | None = None) -> dict[str, Any]:
+    """Add the website page of ``entity_id``, or of the record's own ``id``, as ``url``.
 
     Clients such as Harvey cite a tool result only when each record carries
     its own link, so the legend's link template alone does not serve them.
     """
     if not HOSTED:
         return shaped
-    return {**shaped, "url": env.ENTITY_URL_TEMPLATE.format(id=shaped["id"])}
+    url = env.ENTITY_URL_TEMPLATE.format(id=entity_id or shaped["id"])
+    return {**shaped, "url": url}
+
+
+def _with_urls(page: dict[str, Any], entity_id: str | None = None) -> dict[str, Any]:
+    """Add a ``url`` to each record of a paged list, as :func:`_with_url` does."""
+    return {**page, "results": [_with_url(r, entity_id) for r in page["results"]]}
+
+
+def _with_profile_urls(profile: dict[str, Any]) -> dict[str, Any]:
+    """Add a ``url`` to a profile and to each edge in its sections and relations."""
+    profile = _with_url(profile)
+    for prop in shaping.PROFILE_SECTIONS:
+        if prop in profile:
+            profile[prop] = _with_urls(profile[prop])
+    if "relations" in profile:
+        profile["relations"] = {k: _with_urls(v) for k, v in profile["relations"].items()}
+    return profile
 
 
 def _cap(limit: int) -> int:
@@ -582,14 +599,15 @@ async def fetch_entity_by_id(entity_id: str, *, full: bool = False) -> dict[str,
     with _tool_errors():
         entity = await client.fetch(entity_id, nested=False)
     if full:
-        return await _with_legend(shaping.shape_raw(entity), client)
+        return await _with_legend(_with_url(shaping.shape_raw(entity)), client)
     try:
         adjacency = await client.adjacent(entity.id, limit=_PROFILE_EDGES)
     except YenteError as exc:
-        profile = shaping.shape(entity)
+        profile = _with_url(shaping.shape(entity))
         profile["relations_unavailable"] = describe_error(exc)
         return await _with_legend(profile, client)
-    return await _with_legend(shaping.shape_profile(entity, adjacency), client)
+    profile = _with_profile_urls(shaping.shape_profile(entity, adjacency))
+    return await _with_legend(profile, client)
 
 
 @mcp.tool(
@@ -630,7 +648,9 @@ async def fetch_entity_descriptions(entity_id: str, *, offset: int = 0) -> dict[
     statement_results = results[: len(statement_calls)]
     edge_results = results[len(statement_calls) :]
 
-    out: dict[str, Any] = {"id": entity.id, "caption": entity.caption, "schema": entity.schema_}
+    out: dict[str, Any] = _with_url(
+        {"id": entity.id, "caption": entity.caption, "schema": entity.schema_}
+    )
     statements: list[Statement] | None = []
     for resp in statement_results:
         if isinstance(resp, StatementsResponse) and statements is not None:
@@ -649,11 +669,10 @@ async def fetch_entity_descriptions(entity_id: str, *, offset: int = 0) -> dict[
     records = legend.dataset_records(catalog) if catalog else {}
     unofficial = {name for name, rec in records.items() if rec.get("official") is False}
     entries = shaping.text_entries(entity, statements, designations, unofficial)
-    out.update(
-        shaping.page_entries(
-            entries, offset, _TEXT_PAGE_CHARS, "fetch_entity_descriptions", entity_id=entity.id
-        )
+    entries_page = shaping.page_entries(
+        entries, offset, _TEXT_PAGE_CHARS, "fetch_entity_descriptions", entity_id=entity.id
     )
+    out.update(_with_urls(entries_page, entity.id))
     return await _with_legend(out, client)
 
 
@@ -693,7 +712,7 @@ async def fetch_entity_relations(
             overview = await client.adjacent(
                 entity_id, limit=_cap(_OVERVIEW_EDGES if limit is None else limit), offset=offset
             )
-            out = shaping.shape_adjacency(overview)
+            out = {k: _with_urls(v) for k, v in shaping.shape_adjacency(overview).items()}
             codes = legend.collect_codes(out)
             codes.add_properties(overview.entity.schema_, out)
         else:
@@ -703,7 +722,7 @@ async def fetch_entity_relations(
                 limit=_cap(_PAGE_SIZE if limit is None else limit),
                 offset=offset,
             )
-            out = shaping.shape_relation_page(block, entity_id, prop, limit=limit)
+            out = _with_urls(shaping.shape_relation_page(block, entity_id, prop, limit=limit))
             codes = legend.collect_codes(out)
             codes.add_properties(None, [prop])
     return await _with_legend(out, client, codes)
@@ -751,7 +770,7 @@ async def fetch_entity_statements(
         sort=sort,
         limit=None if limit == _PAGE_SIZE else limit,
     )
-    return await _with_legend(out, client)
+    return await _with_legend(_with_urls(out, entity_id), client)
 
 
 _TOPICS_ABOUT = (
